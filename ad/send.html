@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>send</title>
+<script>
+(async()=>{const out=[];for(let i=1;i<=6;i++){const r=await fetch('ad0'+i+'.png');out.push(await r.blob());}
+if(window.opener){window.opener.postMessage({kukbiAds:out},'*');document.title='sent';}})();
+</script>
