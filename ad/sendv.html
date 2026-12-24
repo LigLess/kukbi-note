@@ -1,0 +1,5 @@
+<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>sendv</title>
+<script>
+(async()=>{const out=[];for(const n of ['v1.mp4','v2.mp4']){const r=await fetch(n);out.push(await r.blob());}
+const t=window.opener||(window.parent!==window?window.parent:null);if(t){t.postMessage({kukbiVids:out},'*');document.title='sent';}})();
+</script>
