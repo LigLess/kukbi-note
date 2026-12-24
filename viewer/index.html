@@ -46,7 +46,7 @@ body.over{outline:6px solid var(--ink);outline-offset:-6px}
 // 희망과목 구분: 광고, 캠페인, 양식 이름에 왼쪽 글자가 있으면 오른쪽 과목으로 보여요. 과정이 늘면 한 줄 추가하세요. 위에 있는 줄이 먼저예요.
 const COURSES=[[/뉴딜/,'AI 보안·네트워크'],[/AI\s*엔지니어|부산\s*AI\s*국비노트/i,'AI엔지니어']];
 const COLS={id:/^id$/i,time:/^created_time$/i,name:/^(이름|성명|성함|full[_ ]name)$/i,phone:/^(전화번호|휴대폰.*|연락처|phone([_ ]number)?)$/i,
- region:/거주/,state:/현재.*(상황|상태)/,ask:/궁금|문의|질문/,want:/희망|(과목|과정).*(원하|선택|관심|참여)|(원하|관심|참여).*(과목|과정)/};
+ birth:/생년월일|생일|date[_ ]of[_ ]birth/i,region:/거주/,state:/현재.*(상황|상태)/,ask:/궁금|문의|질문/,want:/희망|(과목|과정).*(원하|선택|관심|참여)|(원하|관심|참여).*(과목|과정)/};
 const $=i=>document.getElementById(i);let people=new Map(),demo=false;
 
 function decode(buf){
@@ -99,6 +99,15 @@ function phone(v){
  if(d.startsWith('82'))d='0'+d.slice(2).replace(/^0/,'');else if(/^10\d{8}$/.test(d))d='0'+d;
  const m=d.match(/^(01\d)(\d{3,4})(\d{4})$/);return m?m.slice(1).join('-'):v.replace(/^p:/,'');
 }
+function age(v,now=new Date()){
+ let m=v.match(/^(\d{4})\D?(\d{1,2})\D?(\d{1,2})(?!\d)/),y,mo,d;
+ if(m)[,y,mo,d]=m.map(Number);
+ else if(m=v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/))[,mo,d,y]=m.map(Number);
+ else if(/^\d{5}(\.\d+)?$/.test(v)){const t=new Date((Math.floor(v)-25569)*864e5);y=t.getUTCFullYear();mo=t.getUTCMonth()+1;d=t.getUTCDate()} // 엑셀 날짜 숫자
+ else return v;
+ const k=new Date(now.getTime()+9*36e5),a=k.getUTCFullYear()-y-((k.getUTCMonth()+1)*100+k.getUTCDate()<mo*100+d?1:0);
+ return mo>=1&&mo<=12&&d>=1&&d<=31&&a>=0&&a<120?`만 ${a}세 (${y}년생)`:v;
+}
 const choice=v=>v.replace(/_/g,' ').trim();
 function read(rows){
  const head=(rows.shift()||[]),at={};
@@ -108,7 +117,7 @@ function read(rows){
  return rows.map(r=>{
   const g=k=>at[k]<0?'':r[at[k]]||'',from=names.map(i=>r[i]||'').join(' ').replace(/_/g,' ');
   const hit=COURSES.find(([re])=>re.test(from)),t=new Date(g('time'));
-  return{id:g('id')||g('phone')+g('time')+g('name'),time:isNaN(t)?null:t,name:g('name'),phone:phone(g('phone')),region:choice(g('region')),state:choice(g('state')),
+  return{id:g('id')||g('phone')+g('time')+g('name'),time:isNaN(t)?null:t,name:g('name'),phone:phone(g('phone')),age:age(g('birth')),region:choice(g('region')),state:choice(g('state')),
    want:choice(g('want'))||(hit?hit[1]:choice(r[form]||'')),ask:g('ask')};
  }).filter(p=>(p.name||p.phone)&&p.id!=='id');
 }
@@ -120,7 +129,7 @@ function draw(){
  $('list').replaceChildren(...all.map(p=>{
   const li=document.createElement('li'),w=document.createElement('p'),dl=document.createElement('dl');w.className='when';
   w.textContent=p.time?p.time.toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'long',day:'numeric',weekday:'short',hour:'numeric',minute:'2-digit'})+' 신청':'신청 시각 없음';
-  for(const [k,v,key] of [['이름',p.name,1],['번호',p.phone,1],['거주지',p.region],['현재상태',p.state],['희망과목',p.want],['궁금한점',p.ask]]){
+  for(const [k,v,key] of [['이름',p.name,1],['번호',p.phone,1],['나이',p.age],['거주지',p.region],['현재상태',p.state],['희망과목',p.want],['궁금한점',p.ask]]){
    const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v||'-';if(key)a.className=b.className='key';dl.append(a,b)}
   li.append(w,dl);return li}));
 }
@@ -134,8 +143,8 @@ $('pick').onclick=$('more').onclick=()=>$('file').click();
 $('file').onchange=e=>{take([...e.target.files]).then(()=>{e.target.value=''})};
 $('clear').onclick=()=>{people.clear();demo=false;$('msg').hidden=true;draw()};
 $('demo').onclick=()=>{demo=true;people.clear();for(const p of [
- {id:1,time:new Date('2026-12-24T08:05:00+09:00'),name:'홍길동',phone:'010-1234-5678',region:'부산',state:'취준생',want:'AI엔지니어',ask:''},
- {id:2,time:new Date('2026-12-23T19:44:00+09:00'),name:'김예시',phone:'010-0000-0002',region:'양산·김해',state:'졸업 예정',want:'AI엔지니어',ask:'비전공자도 따라갈 수 있는지, 본인 부담금이 얼마인지 궁금해요.'}])people.set(p.id,p);draw()};
+ {id:1,time:new Date('2026-12-24T08:05:00+09:00'),name:'홍길동',phone:'010-1234-5678',age:age('2000-01-01'),region:'부산',state:'취준생',want:'AI엔지니어',ask:''},
+ {id:2,time:new Date('2026-12-23T19:44:00+09:00'),name:'김예시',phone:'010-0000-0002',age:age('2002-12-30'),region:'양산·김해',state:'졸업 예정',want:'AI엔지니어',ask:'비전공자도 따라갈 수 있는지, 본인 부담금이 얼마인지 궁금해요.'}])people.set(p.id,p);draw()};
 addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('over')});
 addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('over')});
 addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('over');if(e.dataTransfer.files.length)take([...e.dataTransfer.files])});
