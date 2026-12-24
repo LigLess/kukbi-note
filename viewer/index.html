@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>신청자 보기</title>
+<style>
+:root{--paper:#fff;--ink:#111;--sub:#666;--line:#ddd;--warn:#a33a1f}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+body{background:var(--paper);color:var(--ink);font:17px/1.6 "Pretendard","Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",sans-serif;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+main{max-width:1240px;margin:0 auto;padding:48px 32px 96px}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 32px;padding-bottom:20px;border-bottom:1px solid var(--ink)}
+h1{font-size:34px;line-height:1.25;font-weight:600}
+.sub{color:var(--sub);font-size:15px}
+button{font:inherit;font-size:15px;padding:9px 18px;border:1px solid var(--ink);background:var(--paper);color:var(--ink);cursor:pointer}
+button.main{background:var(--ink);color:var(--paper)}
+button:hover{text-decoration:underline;text-underline-offset:4px}
+button:focus-visible{outline:3px solid #7a9cff;outline-offset:2px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+#drop{margin-top:32px;border:1px dashed var(--ink);padding:88px 24px;text-align:left}
+#drop>div{max-width:560px;margin:0 auto}
+#drop p.big{font-size:24px;font-weight:600;line-height:1.4}
+#drop p.sub{margin:8px 0 24px}
+#msg{color:var(--warn);font-weight:600;margin-top:16px}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));gap:0 40px;list-style:none;padding:0}
+#list li{padding:28px 0 32px;border-bottom:1px solid var(--line)}
+.when{color:var(--sub);font-size:14px;margin-bottom:8px}
+dl{display:grid;grid-template-columns:84px 1fr;gap:5px 12px}
+dt{color:var(--sub)}
+dd{white-space:pre-wrap}
+dd.key{font-size:22px;font-weight:600;line-height:1.35}
+dt.key{line-height:30px}
+body.over{outline:6px solid var(--ink);outline-offset:-6px}
+@media(max-width:600px){main{padding:28px 18px 64px}h1{font-size:27px}#drop{padding:48px 20px}}
+</style></head><body><main>
+<header><div><h1 id="title">신청자 보기</h1><p class="sub" id="info">Meta에서 받은 CSV나 엑셀 파일을 넣으면 신청자가 바로 정리돼요.</p></div>
+<div class="btns" id="btns" hidden><button class="main" id="more">파일 더 넣기</button><button id="clear">화면 비우기</button></div></header>
+<p id="msg" role="alert" hidden></p>
+<section id="drop"><div><p class="big">내려받은 파일을 여기로 끌어다 놓으세요</p>
+<p class="sub">파일 내용은 이 기기 밖으로 나가지 않아요. 창을 닫으면 화면에서 사라져요.</p>
+<div class="btns"><button class="main" id="pick">파일 고르기</button><button id="demo">가짜 예시로 보기</button></div></div></section>
+<ul id="list"></ul>
+<input type="file" id="file" accept=".csv,.xlsx,.tsv,.txt" multiple hidden>
+</main><script>
+'use strict';
+// 희망과목 구분: 광고, 캠페인, 양식 이름에 왼쪽 글자가 있으면 오른쪽 과목으로 보여요. 과정이 늘면 한 줄 추가하세요. 위에 있는 줄이 먼저예요.
+const COURSES=[[/뉴딜/,'AI 보안·네트워크'],[/AI\s*엔지니어|부산\s*AI\s*국비노트/i,'AI엔지니어']];
+const COLS={id:/^id$/i,time:/^created_time$/i,name:/^(이름|성명|성함|full[_ ]name)$/i,phone:/^(전화번호|휴대폰.*|연락처|phone([_ ]number)?)$/i,
+ region:/거주/,state:/현재.*(상황|상태)/,ask:/궁금|문의|질문/,want:/희망|(과목|과정).*(원하|선택|관심|참여)|(원하|관심|참여).*(과목|과정)/};
+const $=i=>document.getElementById(i);let people=new Map(),demo=false;
+
+function decode(buf){
+ const b=new Uint8Array(buf);
+ if(b[0]===0xD0&&b[1]===0xCF)throw Error('예전 엑셀(.xls) 파일이라 읽을 수 없어요. Meta에서 받을 때 CSV를 골라 주세요.');
+ const dec=(e,f)=>new TextDecoder(e,{fatal:!!f}).decode(buf);
+ if(b[0]===0xFF&&b[1]===0xFE)return dec('utf-16le');
+ if(b[0]===0xFE&&b[1]===0xFF)return dec('utf-16be');
+ if(b.length>3&&b[1]===0&&b[3]===0)return dec('utf-16le');
+ if(b.length>3&&b[0]===0&&b[2]===0)return dec('utf-16be');
+ try{return dec('utf-8',true)}catch{return dec('euc-kr')}
+}
+function parse(text){
+ text=text.replace(/^\uFEFF/,'');
+ const first=text.split(/\r?\n/,1)[0],sep=['\t',',',';'].sort((a,b)=>first.split(b).length-first.split(a).length)[0];
+ const rows=[];let row=[],cell='',q=false;
+ for(let i=0;i<text.length;i++){const c=text[i];
+  if(q){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++}else q=false}else cell+=c}
+  else if(c==='"'&&cell==='')q=true;
+  else if(c===sep){row.push(cell);cell=''}
+  else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell);rows.push(row);row=[];cell=''}
+  else cell+=c}
+ if(cell||row.length){row.push(cell);rows.push(row)}
+ return rows.map(r=>r.map(x=>x.trim())).filter(r=>r.some(Boolean));
+}
+async function xlsx(buf){
+ const d=new DataView(buf),u=new Uint8Array(buf),files={};let e=buf.byteLength-22;
+ while(e>=0&&d.getUint32(e,true)!==0x06054b50)e--;
+ if(e<0)throw Error('파일이 손상된 것 같아요. 다시 받아 주세요.');
+ for(let i=0,p=d.getUint32(e+16,true);i<d.getUint16(e+10,true);i++){
+  const n=d.getUint16(p+28,true),o=d.getUint32(p+42,true);
+  files[new TextDecoder().decode(u.subarray(p+46,p+46+n))]={m:d.getUint16(p+10,true),at:o+30+d.getUint16(o+26,true)+d.getUint16(o+28,true),len:d.getUint32(p+20,true)};
+  p+=46+n+d.getUint16(p+30,true)+d.getUint16(p+32,true)}
+ const xml=async k=>{const f=files[k];if(!f)return null;let b=new Blob([u.subarray(f.at,f.at+f.len)]);
+  if(f.m)b=b.stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new DOMParser().parseFromString(await new Response(b).text(),'text/xml')};
+ const txt=n=>[...n.getElementsByTagNameNS('*','t')].filter(t=>t.parentNode.localName!=='rPh').map(t=>t.textContent).join('');
+ const ss=await xml('xl/sharedStrings.xml'),str=ss?[...ss.getElementsByTagNameNS('*','si')].map(txt):[];
+ const first=Object.keys(files).filter(k=>/^xl\/worksheets\/[^/]+\.xml$/.test(k)).sort((a,b)=>a.localeCompare(b,'en',{numeric:true}))[0],sh=first&&await xml(first);
+ if(!sh)throw Error('엑셀 내용을 찾지 못했어요. CSV 파일로 넣어 주세요.');
+ return [...sh.getElementsByTagNameNS('*','row')].map(r=>{const out=[];let at=-1;
+  for(const c of r.getElementsByTagNameNS('*','c')){const ref=(c.getAttribute('r')||'').match(/^[A-Z]+/);
+   at=ref?[...ref[0]].reduce((n,x)=>n*26+x.charCodeAt(0)-64,0)-1:at+1;
+   const v=c.getElementsByTagNameNS('*','v')[0],t=c.getAttribute('t');out[at]=t==='s'?str[+v?.textContent]:t==='inlineStr'?txt(c):v?.textContent}
+  return Array.from(out,x=>(x||'').trim())}).filter(r=>r.some(Boolean));
+}
+const table=async buf=>{const b=new Uint8Array(buf,0,Math.min(2,buf.byteLength));return b[0]===0x50&&b[1]===0x4B?xlsx(buf):parse(decode(buf))};
+function phone(v){
+ let d=v.replace(/\D/g,'');
+ if(d.startsWith('82'))d='0'+d.slice(2).replace(/^0/,'');else if(/^10\d{8}$/.test(d))d='0'+d;
+ const m=d.match(/^(01\d)(\d{3,4})(\d{4})$/);return m?m.slice(1).join('-'):v.replace(/^p:/,'');
+}
+const choice=v=>v.replace(/_/g,' ').trim();
+function read(rows){
+ const head=(rows.shift()||[]),at={};
+ for(const k in COLS)at[k]=head.findIndex(h=>COLS[k].test(h.replace(/_/g,k==='id'||k==='time'?'_':' ')));
+ if(at.name<0||at.phone<0)throw Error('이름이나 전화번호 열을 찾지 못했어요. Meta 인스턴트 양식에서 받은 파일이 맞는지 확인해 주세요.');
+ const names=['campaign_name','adset_name','ad_name','form_name'].map(n=>head.indexOf(n)),form=head.indexOf('form_name');
+ return rows.map(r=>{
+  const g=k=>at[k]<0?'':r[at[k]]||'',from=names.map(i=>r[i]||'').join(' ').replace(/_/g,' ');
+  const hit=COURSES.find(([re])=>re.test(from)),t=new Date(g('time'));
+  return{id:g('id')||g('phone')+g('time')+g('name'),time:isNaN(t)?null:t,name:g('name'),phone:phone(g('phone')),region:choice(g('region')),state:choice(g('state')),
+   want:choice(g('want'))||(hit?hit[1]:choice(r[form]||'')),ask:g('ask')};
+ }).filter(p=>(p.name||p.phone)&&p.id!=='id');
+}
+function draw(){
+ const all=[...people.values()].sort((a,b)=>(b.time||0)-(a.time||0)),on=all.length>0;
+ $('drop').hidden=on;$('btns').hidden=!on;
+ $('title').textContent=on?`신청자 ${all.length}명`:'신청자 보기';
+ $('info').textContent=demo&&on?'지금은 가짜 예시예요. 파일을 넣으면 예시는 사라져요.':on?'최근에 신청한 사람부터 보여요. 새 파일을 이 화면에 끌어다 놓으면 더해져요.':'Meta에서 받은 CSV나 엑셀 파일을 넣으면 신청자가 바로 정리돼요.';
+ $('list').replaceChildren(...all.map(p=>{
+  const li=document.createElement('li'),w=document.createElement('p'),dl=document.createElement('dl');w.className='when';
+  w.textContent=p.time?p.time.toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'long',day:'numeric',weekday:'short',hour:'numeric',minute:'2-digit'})+' 신청':'신청 시각 없음';
+  for(const [k,v,key] of [['이름',p.name,1],['번호',p.phone,1],['거주지',p.region],['현재상태',p.state],['희망과목',p.want],['궁금한점',p.ask]]){
+   const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v||'-';if(key)a.className=b.className='key';dl.append(a,b)}
+  li.append(w,dl);return li}));
+}
+async function take(files){
+ const bad=[];let got=0;
+ for(const f of files){try{const l=read(await table(await f.arrayBuffer()));if(!l.length)throw Error('신청자가 아직 없는 파일이에요.');
+   if(demo){people.clear();demo=false}for(const p of l)people.set(p.id,p);got+=l.length}catch(e){bad.push(`${f.name}: ${e.message}`)}}
+ $('msg').hidden=!bad.length;$('msg').textContent=bad.join(' ');draw();
+}
+$('pick').onclick=$('more').onclick=()=>$('file').click();
+$('file').onchange=e=>{take([...e.target.files]).then(()=>{e.target.value=''})};
+$('clear').onclick=()=>{people.clear();demo=false;$('msg').hidden=true;draw()};
+$('demo').onclick=()=>{demo=true;people.clear();for(const p of [
+ {id:1,time:new Date('2026-12-24T08:05:00+09:00'),name:'홍길동',phone:'010-1234-5678',region:'부산',state:'취준생',want:'AI엔지니어',ask:''},
+ {id:2,time:new Date('2026-12-23T19:44:00+09:00'),name:'김예시',phone:'010-0000-0002',region:'양산·김해',state:'졸업 예정',want:'AI엔지니어',ask:'비전공자도 따라갈 수 있는지, 본인 부담금이 얼마인지 궁금해요.'}])people.set(p.id,p);draw()};
+addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('over')});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('over')});
+addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('over');if(e.dataTransfer.files.length)take([...e.dataTransfer.files])});
+</script></body></html>
