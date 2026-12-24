@@ -30,6 +30,7 @@ dt{color:var(--sub)}
 dd{white-space:pre-wrap}
 dd.key{font-size:22px;font-weight:600;line-height:1.35}
 dt.key{line-height:30px}
+.copy{margin-top:18px;min-width:122px}
 body.over{outline:6px solid var(--ink);outline-offset:-6px}
 @media(max-width:600px){main{padding:28px 18px 64px}h1{font-size:27px}#drop{padding:48px 20px}}
 </style></head><body><main>
@@ -121,6 +122,14 @@ function read(rows){
    want:choice(g('want'))||(hit?hit[1]:choice(r[form]||'')),ask:g('ask')};
  }).filter(p=>(p.name||p.phone)&&p.id!=='id');
 }
+const lines=p=>[['이름',p.name,1],['번호',p.phone,1],['나이',p.age],['거주지',p.region],['현재상태',p.state],['희망과목',p.want],['궁금한점',p.ask]];
+async function copy(text,btn){
+ let ok=true;
+ try{await navigator.clipboard.writeText(text)}catch{
+  const t=document.createElement('textarea');t.value=text;t.style.cssText='position:fixed;top:0;opacity:0';document.body.append(t);t.select();
+  try{ok=document.execCommand('copy')}catch{ok=false}t.remove();btn.focus()}
+ btn.textContent=ok?'복사했어요':'복사 실패, 다시 눌러 주세요';clearTimeout(btn.timer);btn.timer=setTimeout(()=>{btn.textContent='카톡용 복사'},2000);
+}
 function draw(){
  const all=[...people.values()].sort((a,b)=>(b.time||0)-(a.time||0)),on=all.length>0;
  $('drop').hidden=on;$('btns').hidden=!on;
@@ -129,9 +138,11 @@ function draw(){
  $('list').replaceChildren(...all.map(p=>{
   const li=document.createElement('li'),w=document.createElement('p'),dl=document.createElement('dl');w.className='when';
   w.textContent=p.time?p.time.toLocaleString('ko-KR',{timeZone:'Asia/Seoul',month:'long',day:'numeric',weekday:'short',hour:'numeric',minute:'2-digit'})+' 신청':'신청 시각 없음';
-  for(const [k,v,key] of [['이름',p.name,1],['번호',p.phone,1],['나이',p.age],['거주지',p.region],['현재상태',p.state],['희망과목',p.want],['궁금한점',p.ask]]){
+  for(const [k,v,key] of lines(p)){
    const a=document.createElement('dt'),b=document.createElement('dd');a.textContent=k;b.textContent=v||'-';if(key)a.className=b.className='key';dl.append(a,b)}
-  li.append(w,dl);return li}));
+  const c=document.createElement('button');c.className='copy';c.type='button';c.textContent='카톡용 복사';c.setAttribute('aria-live','polite');
+  c.onclick=()=>copy(lines(p).map(([k,v])=>`${k} : ${v||'-'}`).join('\n'),c);
+  li.append(w,dl,c);return li}));
 }
 async function take(files){
  const bad=[];let got=0;
